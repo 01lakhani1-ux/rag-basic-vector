@@ -46,7 +46,7 @@ rag-basic-vector/
 ## Dependencies
 
 - Python 3.9+
-- `gradio` (browser interface), `sentence-transformers`, `faiss-cpu`, `numpy`, `groq`, `python-dotenv`
+- `gradio` (browser interface), `pypdf` (PDF upload), `sentence-transformers`, `faiss-cpu`, `numpy`, `groq`, `python-dotenv`
 
 ## Setup
 
@@ -101,7 +101,12 @@ os.environ["GROQ_API_KEY"] = userdata.get("GROQ_API_KEY")
 
 ## Run in the browser (Gradio web interface)
 
-`app.py` wraps the same pipeline in a web page with a question box, an **Ask** button, the answer, and an expandable panel that shows every pipeline step and the retrieved chunks with their scores.
+`app.py` wraps the same pipeline in a web page with:
+
+- a question box, a top-k slider and an **Ask** button;
+- the generated answer with source citations;
+- an expandable panel showing every pipeline step and the retrieved chunks with their scores;
+- an **Upload** panel to add your own `.txt`, `.md` or `.pdf` documents to the knowledge base (they are chunked, embedded and indexed immediately, then can be queried).
 
 ```bash
 python app.py

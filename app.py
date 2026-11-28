@@ -11,6 +11,7 @@ import os
 os.environ.setdefault("GROQ_MODEL", "openai/gpt-oss-120b")
 
 import gradio as gr
+import numpy as np
 from sentence_transformers import SentenceTransformer
 
 import rag_basic as rb
@@ -23,6 +24,44 @@ else:
     chunks = rb.chunk_documents(rb.load_documents())
     index = rb.build_index(chunks, embedder)
     rb.save_index(index, chunks)
+
+
+# ------------------------------------------------------------ reading uploaded files
+def read_uploaded(path):
+    """Return the text of an uploaded .txt / .md / .pdf file."""
+    if path.lower().endswith(".pdf"):
+        from pypdf import PdfReader
+        return "\n".join((page.extract_text() or "") for page in PdfReader(path).pages)
+    with open(path, encoding="utf-8", errors="ignore") as f:
+        return f.read()
+
+
+def file_path(f):
+    return f if isinstance(f, str) else getattr(f, "name", str(f))
+
+
+def add_documents(files):
+    """Upload: read, chunk, embed and add new documents to the FAISS index."""
+    if not files:
+        return "Please choose at least one file."
+    added = []
+    for f in files:
+        path = file_path(f)
+        name = os.path.basename(path)
+        text = read_uploaded(path).strip()
+        if not text:
+            added.append(f"- `{name}`: no readable text found")
+            continue
+        new = [{"id": f"{name}#{i}", "source": name, "text": piece}
+               for i, piece in enumerate(rb.chunk_text(text))]
+        vectors = embedder.encode([c["text"] for c in new], normalize_embeddings=True,
+                                  show_progress_bar=False)
+        index.add(np.asarray(vectors, dtype="float32"))
+        chunks.extend(new)
+        added.append(f"- `{name}`: {len(new)} chunks added")
+    return ("### Upload complete\n" + "\n".join(added) +
+            f"\n\nKnowledge base now has **{len(chunks)} chunks** from "
+            f"**{len({c['source'] for c in chunks})} documents**. You can now ask questions about the new file(s).")
 
 
 def ask(question, top_k):
@@ -54,7 +93,8 @@ with gr.Blocks(title="Basic Vector RAG") as demo:
     gr.Markdown(
         "# Basic Vector RAG – Cybersecurity Knowledge Assistant\n"
         "Ask a question about phishing, malware, ransomware, DDoS, SQL injection, "
-        "brute force attacks or incident response. The answer is generated **only** from the document collection."
+        "brute force attacks or incident response, or upload your own documents below. "
+        "The answer is generated **only** from the document collection."
     )
     with gr.Row():
         question = gr.Textbox(label="Your question", placeholder="e.g. How can an organisation protect itself against ransomware?", scale=4)
@@ -63,6 +103,11 @@ with gr.Blocks(title="Basic Vector RAG") as demo:
     answer = gr.Markdown(label="Answer")
     with gr.Accordion("How the answer was found (retrieval details)", open=False):
         details = gr.Markdown()
+
+    with gr.Accordion("Upload your own documents (.txt, .md, .pdf)", open=False):
+        uploads = gr.File(label="Choose file(s)", file_count="multiple", file_types=[".txt", ".md", ".pdf"])
+        upload_button = gr.Button("Add to knowledge base")
+        upload_status = gr.Markdown()
 
     gr.Examples(
         examples=[
@@ -76,6 +121,7 @@ with gr.Blocks(title="Basic Vector RAG") as demo:
 
     button.click(ask, inputs=[question, top_k], outputs=[answer, details])
     question.submit(ask, inputs=[question, top_k], outputs=[answer, details])
+    upload_button.click(add_documents, inputs=uploads, outputs=upload_status)
 
 
 if __name__ == "__main__":
